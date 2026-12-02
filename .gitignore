@@ -1,0 +1,11 @@
+.env
+*.user
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.angular/
+__pycache__/
+.vscode/
+.idea/
+.DS_Store

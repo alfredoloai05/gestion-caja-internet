@@ -1,0 +1,59 @@
+<div class="op-stack">
+  <header class="page-head"><h1>Clientes</h1><a routerLink="/cash">Ir a caja</a></header>
+  <p class="muted op-hint" *ngIf="!openBox()">Abre una caja asignada para registrar o modificar clientes.</p>
+  <section class="panel">
+    <h2>Buscar cliente</h2>
+    <form class="op-inline" (submit)="$event.preventDefault(); refresh()">
+      <label>Identificación <input inputmode="numeric" maxlength="13" [formControl]="search" placeholder="10 a 13 dígitos"></label>
+      <button type="submit" [disabled]="busy() || search.invalid">Buscar</button>
+      <button class="secondary" type="button" [disabled]="busy()" (click)="clearSearch()">Ver todos</button>
+    </form>
+    <p class="op-error" *ngIf="search.invalid && search.touched">Ingresa entre 10 y 13 dígitos.</p>
+    <p class="muted" *ngIf="!clients().length">No se encontraron clientes.</p>
+    <div class="table-wrap" *ngIf="clients().length"><table>
+      <thead><tr><th>Cliente</th><th>Identificación</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody><tr *ngFor="let c of clients()"><td>{{ c.firstName }} {{ c.lastName }}</td><td>{{ c.identification }}</td>
+        <td>{{ c.active ? 'Activo' : 'Inactivo' }}</td><td><div class="op-table-action">
+          <button class="secondary" type="button" [disabled]="busy() || !openBox()" (click)="edit(c)">Editar</button>
+          <button class="danger" *ngIf="c.active" type="button" [disabled]="busy() || !openBox()" (click)="deactivate(c)">Desactivar</button>
+        </div></td>
+      </tr></tbody>
+    </table></div>
+  </section>
+  <section class="panel">
+    <h2 id="client-form-title" tabindex="-1">{{ edited() ? 'Editar cliente' : 'Registrar cliente' }}</h2>
+    <form [formGroup]="form" class="op-form" (ngSubmit)="save()">
+      <div class="op-fields">
+        <label>Nombres <input formControlName="firstName" required autocomplete="given-name"></label>
+        <label>Apellidos <input formControlName="lastName" required autocomplete="family-name"></label>
+        <label>Identificación <input formControlName="identification" required inputmode="numeric" maxlength="13">
+          <small class="muted">Entre 10 y 13 dígitos.</small></label>
+        <label>Correo <input formControlName="email" type="email" required autocomplete="email"></label>
+        <label>Teléfono <input formControlName="phone" type="tel" required inputmode="numeric">
+          <small class="muted">Mínimo 10 dígitos. Debe comenzar por 09.</small></label>
+      </div>
+      <div class="op-fields">
+        <label>Dirección <textarea formControlName="address" rows="2" minlength="20" maxlength="100" required></textarea>
+          <small class="muted">De 20 a 100 caracteres.</small></label>
+        <label>Referencia de la dirección <textarea formControlName="addressReference" rows="2" minlength="20" maxlength="100" required></textarea>
+          <small class="muted">De 20 a 100 caracteres.</small></label>
+      </div>
+      <label *ngIf="edited()" class="op-check"><input type="checkbox" formControlName="active"> Cliente activo</label>
+      <p class="op-hint op-error" *ngIf="form.touched && form.invalid">Completa los campos y revisa el formato del correo, identificación, teléfono y dirección.</p>
+      <div class="actions">
+        <button type="submit" [disabled]="busy() || !openBox()">{{ edited() ? 'Guardar cambios' : 'Registrar cliente' }}</button>
+        <button *ngIf="edited()" type="button" class="secondary" [disabled]="busy()" (click)="clearForm()">Cancelar</button>
+        <a *ngIf="lastCreatedIdentification()" routerLink="/cash" [state]="{identification: lastCreatedIdentification()}">Continuar en caja</a>
+      </div>
+    </form>
+  </section>
+  <details class="panel">
+    <summary>Importar clientes desde CSV</summary>
+    <form class="op-form" (submit)="$event.preventDefault(); import(fileInput)">
+      <p class="op-hint">Guarda la hoja como CSV UTF-8. Usa estos encabezados y conserva los ceros iniciales de identificación y teléfono.</p>
+      <code class="op-long">{{ csvColumns }}</code>
+      <label>Archivo CSV <input type="file" accept=".csv,text/csv" #fileInput (change)="importedFile.set(fileInput.files?.item(0) ?? null)"></label>
+      <div><button type="submit" [disabled]="busy() || !importedFile() || !openBox()">Importar clientes</button></div>
+    </form>
+  </details>
+</div>

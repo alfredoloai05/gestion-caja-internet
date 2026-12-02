@@ -1,0 +1,90 @@
+<div class="op-stack">
+  <header class="page-head"><h1>Atención en caja</h1>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="refresh()">Actualizar</button>
+  </header>
+
+  <section class="panel">
+    <h2>Mis cajas</h2>
+    <p *ngIf="!boxes().length" class="muted">Pide al gestor que te asigne una caja.</p>
+    <div class="table-wrap" *ngIf="boxes().length"><table>
+      <thead><tr><th>Caja</th><th>Disponibilidad</th><th>Acción</th></tr></thead>
+      <tbody><tr *ngFor="let b of boxes()">
+        <td>{{ b.name }}</td>
+        <td>{{ b.id === mine()?.id ? 'Abierta por ti' : b.operatorId ? 'Abierta en otra sesión' : 'Disponible' }}</td>
+        <td><button *ngIf="b.id === mine()?.id; else openButton" class="secondary" type="button"
+              [disabled]="busy()" (click)="close(b)">Cerrar caja</button>
+          <ng-template #openButton><button type="button" [disabled]="busy() || !!b.operatorId || !!mine()" (click)="open(b)">Abrir caja</button></ng-template>
+        </td>
+      </tr></tbody>
+    </table></div>
+  </section>
+
+  <section class="panel" *ngIf="activeTicket() as t">
+    <h2>{{ t.code }} · {{ attentionTypes[t.type] }}</h2>
+    <form (submit)="$event.preventDefault(); findClient()" class="op-inline">
+      <label>Identificación del cliente
+        <input [formControl]="identification" required maxlength="13" inputmode="numeric" placeholder="10 a 13 dígitos"
+          [readOnly]="busy()" (input)="resetClient(false)">
+      </label>
+      <button type="submit" [disabled]="busy() || identification.invalid">Buscar cliente</button>
+    </form>
+    <p class="op-error" *ngIf="identification.touched && identification.invalid">Ingresa una identificación de 10 a 13 dígitos.</p>
+    <p *ngIf="searched() && !client()">Cliente sin registrar.
+      <a routerLink="/clients" [state]="{ identification: identification.value }">Registrar cliente</a>
+    </p>
+    <ng-container *ngIf="client() as c">
+      <h3>{{ c.firstName }} {{ c.lastName }}</h3>
+      <p *ngIf="!c.active">Este cliente está inactivo.
+        <a routerLink="/clients" [state]="{ identification: c.identification }">Revisar registro</a>
+      </p>
+      <form *ngIf="c.active" [formGroup]="form" (ngSubmit)="submit()" class="op-form">
+        <ng-container *ngIf="t.type !== 'AC'">
+          <label>Contrato <select formControlName="contractId" (change)="contractChanged()">
+            <option [ngValue]="0" disabled>Selecciona el contrato</option>
+            <option *ngFor="let contract of contracts()" [ngValue]="contract.id">{{ contractName(contract) }}</option>
+          </select></label>
+          <p class="muted op-hint" *ngIf="!contracts().length">Este cliente no tiene contratos vigentes o renovados.</p>
+          <dl class="op-summary" *ngIf="selectedContract as current">
+            <dt>Forma de pago actual</dt><dd>{{ methodName(current.paymentMethodId) }}</dd>
+            <dt>Fecha final</dt><dd>{{ current.endDate | slice:0:10 }}</dd>
+          </dl>
+        </ng-container>
+        <label *ngIf="t.type === 'AC' || t.type === 'CS'">Servicio <select formControlName="serviceId">
+          <option [ngValue]="0" disabled>Selecciona el servicio</option>
+          <option *ngFor="let s of serviceOptions" [ngValue]="s.id">{{ s.name }} · {{ s.speedMbps }} Mbps · {{ s.price | currency:'USD' }}</option>
+        </select></label>
+        <label *ngIf="t.type === 'AC' || t.type === 'FP'">Nueva forma de pago <select formControlName="paymentMethodId">
+          <option [ngValue]="0" disabled>Selecciona la forma de pago</option>
+          <option *ngFor="let m of methodOptions" [ngValue]="m.id">{{ m.name }}</option>
+        </select></label>
+        <label *ngIf="t.type === 'AC'">Fecha final del contrato <input type="date" formControlName="endDate" [min]="businessToday()"></label>
+        <label *ngIf="t.type === 'PS'">Importe del pago (USD) <input type="number" min="0.01" step="0.01" formControlName="amount"></label>
+        <p *ngIf="t.type === 'CS'" class="op-hint muted">El nuevo contrato conservará la fecha final del anterior.</p>
+        <p *ngIf="t.type === 'CC'" class="op-hint muted">La fecha de cancelación pasará a ser la fecha final del contrato seleccionado.</p>
+        <div><button type="submit" [class.danger]="t.type === 'CC'" [disabled]="!canSubmit">
+          {{ t.type === 'CC' ? 'Cancelar contrato y finalizar turno' : 'Registrar y finalizar turno' }}
+        </button></div>
+      </form>
+    </ng-container>
+  </section>
+
+  <section class="panel">
+    <h2>Turnos pendientes</h2>
+    <p class="muted" *ngIf="!pending().length">No tienes turnos pendientes.</p>
+    <div *ngIf="pending().length" class="table-wrap"><table>
+      <thead><tr><th>Turno</th><th>Atención</th><th>Caja</th><th>Acción</th></tr></thead>
+      <tbody><tr *ngFor="let t of pending()">
+        <td>{{ t.code }}</td><td>{{ attentionTypes[t.type] }}</td><td>{{ boxName(t.boxId) }}</td>
+        <td><button type="button" [disabled]="busy() || !!activeTicket() || mine()?.id !== t.boxId" (click)="start(t)">Iniciar atención</button></td>
+      </tr></tbody>
+    </table></div>
+  </section>
+  <details class="panel" *ngIf="tickets().length">
+    <summary>Historial de mis turnos</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Turno</th><th>Caja</th><th>Estado</th><th>Atendido</th></tr></thead>
+      <tbody><tr *ngFor="let t of tickets()"><td>{{ t.code }}</td><td>{{ boxName(t.boxId) }}</td>
+        <td>{{ ticketStates[t.status] }}</td><td>{{ t.attendedAt ? (t.attendedAt | date:'short') : '—' }}</td></tr></tbody>
+    </table></div>
+  </details>
+</div>

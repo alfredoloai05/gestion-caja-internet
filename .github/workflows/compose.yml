@@ -1,0 +1,25 @@
+name: Prueba de integración con Docker Compose
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  integrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar y construir el sistema
+        run: |
+          python3 scripts/configurar.py
+          docker compose up --build -d
+      - name: Comprobar comunicación desde Nginx
+        run: curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://localhost:4200/api/health
+      - name: Probar los cuatro roles y la exclusión de caja
+        run: |
+          set -a
+          . ./.env
+          set +a
+          QA_ADMIN_USER="$ADMIN_USER" QA_ADMIN_PASSWORD="$ADMIN_PASSWORD" python3 qa/smoke.py --mailpit-url http://localhost:8025
+      - name: Detener los servicios del runner
+        if: always()
+        run: docker compose down

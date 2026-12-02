@@ -1,0 +1,32 @@
+<a class="skip-link" href="#contenido">Ir al contenido</a>
+@if (feedback.pending()) {
+  <div class="loading-line" role="status"><span class="visually-hidden">Procesando solicitud…</span></div>
+}
+@if (auth.user(); as user) {
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-symbol" aria-hidden="true">M</span><span>Mesa de caja</span></div>
+      <button type="button" class="mobile-menu secondary" [attr.aria-expanded]="menuOpen()" aria-controls="main-menu" (click)="menuOpen.set(!menuOpen())">Menú</button>
+      <div class="sidebar-content" [class.is-open]="menuOpen()">
+        <nav id="main-menu" aria-label="Menú principal">
+          @for (link of auth.menu(); track link.path) {
+            <a [routerLink]="link.path" routerLinkActive="current" ariaCurrentWhenActive="page" (click)="menuOpen.set(false); feedback.clear()">{{link.label}}</a>
+          }
+        </nav>
+        <div class="sidebar-account">
+          <div><strong>{{user.username}}</strong><small>{{roles[user.role]}}</small></div>
+          <button type="button" class="logout" (click)="auth.logout()">Cerrar sesión</button>
+        </div>
+      </div>
+    </aside>
+    <main class="main" id="contenido"><router-outlet /></main>
+  </div>
+} @else {
+  <main id="contenido"><router-outlet /></main>
+}
+@if (feedback.message(); as message) {
+  <div class="notice" [class.failure]="message.kind === 'error'" [attr.role]="message.kind === 'error' ? 'alert' : 'status'">
+    <span>{{message.text}}</span>
+    <button type="button" (click)="feedback.clear()" aria-label="Cerrar mensaje">×</button>
+  </div>
+}

@@ -1,0 +1,30 @@
+<div class="access-layout">
+  <aside class="access-brand">
+    <div class="brand"><span class="brand-symbol" aria-hidden="true">M</span><span>Mesa de caja</span></div>
+    <div><p class="eyebrow">Servicios de internet</p><p class="access-title">Gestión de caja<br>y atención.</p></div>
+    <div class="brand-lines" aria-hidden="true"></div>
+  </aside>
+  <section class="access-form">
+    <h1>{{ mode === 'login' ? 'Iniciar sesión' : mode === 'forgot' ? 'Recuperar contraseña' : 'Nueva contraseña' }}</h1>
+    @if (sent()) {
+      <p role="status">Si la cuenta está registrada, recibirás un correo con el enlace para restablecer tu contraseña.</p>
+    } @else if (mode === 'reset' && !token) {
+      <p role="alert">El enlace está incompleto. Solicita otro correo de recuperación.</p>
+    } @else {
+      <form (submit)="$event.preventDefault(); submit()" novalidate>
+        @if (mode !== 'reset') {
+          <label for="username">{{mode === 'forgot' ? 'Usuario o correo' : 'Usuario'}}</label>
+          <input id="username" [formControl]="username" autocomplete="username" [attr.aria-invalid]="username.touched && username.invalid" aria-describedby="user-help">
+          <small id="user-help" class="field-note">{{username.touched && username.invalid ? (mode === 'forgot' ? 'Ingresa tu usuario o correo.' : 'Usa de 8 a 20 letras y números, con al menos uno de cada tipo.') : ''}}</small>
+        }
+        @if (mode !== 'forgot') {
+          <label for="password">{{mode === 'reset' ? 'Nueva contraseña' : 'Contraseña'}}</label>
+          <input id="password" type="password" [formControl]="password" [attr.autocomplete]="mode === 'reset' ? 'new-password' : 'current-password'" [attr.aria-invalid]="password.touched && password.invalid" aria-describedby="pass-help">
+          <small id="pass-help" class="field-note">{{mode === 'reset' || (password.touched && password.invalid) ? 'Entre 8 y 30 caracteres, con una mayúscula y un número.' : ''}}</small>
+        }
+        <button class="primary" type="submit" [disabled]="busy()">{{busy() ? 'Procesando…' : mode === 'login' ? 'Ingresar' : mode === 'forgot' ? 'Enviar enlace' : 'Guardar contraseña'}}</button>
+      </form>
+    }
+    <a [routerLink]="mode === 'login' ? '/forgot-password' : '/login'" (click)="sent.set(false)">{{mode === 'login' ? 'Olvidé mi contraseña' : 'Volver a iniciar sesión'}}</a>
+  </section>
+</div>

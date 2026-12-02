@@ -1,0 +1,24 @@
+@if (auth.user(); as user) {
+  <header class="page-head"><p class="eyebrow">Inicio</p><h1>Hola, {{user.username}}</h1></header>
+  <div class="overview-grid">
+    <section class="panel"><h2>Tu cuenta</h2>
+      <dl class="detail-list">
+        <dt>Usuario</dt><dd>{{user.username}}</dd><dt>Rol</dt><dd>{{roles[user.role]}}</dd>
+        <dt>Estado</dt><dd><span class="badge">{{states[user.status]}}</span></dd>
+        <dt>Identificación</dt><dd>{{user.identification}}</dd><dt>Correo</dt><dd>{{user.email}}</dd>
+      </dl>
+    </section>
+    @if (overview(); as today) {
+      <section class="panel metric-feature">
+        <p class="eyebrow">Actividad de hoy</p><strong>{{today.attendedToday}}</strong>
+        <h2>Turnos atendidos</h2><p>{{scope[user.role]}}</p>
+      </section>
+      @if (user.role === 'GESTOR') {
+        <section class="panel full"><h2>Usuarios pendientes de aprobación</h2>
+          @if (!today.pendingUsers.length) { <p class="muted">No tienes solicitudes pendientes.</p> }
+          @else { <ul>@for (entry of today.pendingUsers; track entry.id) { <li>{{entry.username}}</li> }</ul> }
+        </section>
+      }
+    }
+  </div>
+}

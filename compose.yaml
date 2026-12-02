@@ -1,0 +1,51 @@
+name: caja-internet
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: caja
+      POSTGRES_USER: caja
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Ejecuta python scripts/configurar.py}
+    volumes:
+      - caja_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caja -d caja"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  api:
+    build: ./Backend
+    environment:
+      ConnectionStrings__Caja: Host=db;Database=caja;Username=caja;Password=${DB_PASSWORD:?}
+      Security__MasterKey: ${MASTER_KEY:?}
+      Bootstrap__Username: ${ADMIN_USER:?}
+      Bootstrap__Password: ${ADMIN_PASSWORD:?}
+      Bootstrap__Email: ${ADMIN_EMAIL:?}
+      Bootstrap__Identification: ${ADMIN_IDENTIFICATION:?}
+      Smtp__Host: mailpit
+      Smtp__Port: 1025
+      Smtp__From: caja@example.test
+      Smtp__PublicUrl: http://localhost:4200
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  web:
+    build: ./Frontend
+    ports:
+      - "127.0.0.1:4200:80"
+    depends_on:
+      - api
+
+volumes:
+  caja_pg:

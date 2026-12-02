@@ -1,0 +1,91 @@
+<div class="op-stack">
+  <header class="page-head">
+    <h1>{{ manager ? 'Asignación de turnos' : 'Cajas' }}</h1>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="refresh()">Actualizar</button>
+  </header>
+
+  <ng-container *ngIf="manager; else boxAdmin">
+    <div class="op-split">
+      <section class="panel">
+        <h2>Cajeros por caja</h2>
+        <form class="op-form" (submit)="$event.preventDefault(); saveTeam()">
+          <label>Caja <select [formControl]="teamBox" (change)="teamChanged()">
+            <option [ngValue]="0" disabled>Selecciona una caja</option>
+            <option *ngFor="let b of activeBoxes" [ngValue]="b.id">{{ b.name }}</option>
+          </select></label>
+          <fieldset>
+            <legend>Cajeros asignados · {{ selectedCashiers().length }}/2</legend>
+            <p class="muted" *ngIf="!cashiers().length">Todavía no hay cajeros activos.</p>
+            <label class="op-check" *ngFor="let c of cashiers()">
+              <input type="checkbox" [checked]="selectedCashiers().includes(c.id)"
+                [disabled]="!selectedCashiers().includes(c.id) && selectedCashiers().length >= 2"
+                (change)="toggleCashier(c.id, $any($event.target).checked)"> {{ c.username }}
+            </label>
+          </fieldset>
+          <button type="submit" [disabled]="busy() || teamBox.invalid">Guardar asignación</button>
+        </form>
+      </section>
+      <section class="panel">
+        <h2 id="ticket-heading" tabindex="-1">{{ editing() ? 'Editar ' + editing()?.code : 'Nuevo turno' }}</h2>
+        <form class="op-form" [formGroup]="ticketForm" (ngSubmit)="saveTicket()">
+          <label>Caja <select formControlName="boxId" (change)="ticketBoxChanged()">
+            <option [ngValue]="0" disabled>Selecciona una caja</option>
+            <option *ngFor="let b of activeBoxes" [ngValue]="b.id">{{ b.name }}</option>
+          </select></label>
+          <label>Cajero <select formControlName="cashierId">
+            <option [ngValue]="0" disabled>Selecciona un cajero</option>
+            <option *ngFor="let c of eligibleCashiers" [ngValue]="c.id">{{ c.username }}</option>
+          </select></label>
+          <p *ngIf="!eligibleCashiers.length" class="op-hint muted">Asigna al menos un cajero a esta caja y guarda la asignación.</p>
+          <label>Tipo de atención <select formControlName="type">
+            <option *ngFor="let t of typeOptions" [value]="t">{{ attentionTypes[t] }}</option>
+          </select></label>
+          <div class="actions">
+            <button type="submit" [disabled]="busy() || ticketForm.invalid">{{ editing() ? 'Guardar turno' : 'Asignar turno' }}</button>
+            <button *ngIf="editing()" type="button" class="secondary" (click)="editing.set(null)">Salir de edición</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Turnos asignados</h2>
+      <p class="muted" *ngIf="!tickets().length">Aún no hay turnos.</p>
+      <div class="table-wrap" *ngIf="tickets().length"><table>
+        <thead><tr><th>Turno</th><th>Atención</th><th>Caja</th><th>Cajero</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody><tr *ngFor="let t of tickets()">
+          <td>{{ t.code }}</td><td>{{ attentionTypes[t.type] }}</td><td>{{ boxName(t.boxId) }}</td>
+          <td>{{ cashierName(t.cashierId) }}</td><td>{{ ticketStates[t.status] }}</td>
+          <td><div class="op-table-action" *ngIf="canEdit(t)">
+            <button class="secondary" type="button" [disabled]="busy()" (click)="editTicket(t)">Editar</button>
+            <button class="danger" type="button" [disabled]="busy()" (click)="removeTicket(t)">Anular</button>
+          </div></td>
+        </tr></tbody>
+      </table></div>
+    </section>
+  </ng-container>
+
+  <ng-template #boxAdmin>
+    <section class="panel">
+      <h2>{{ editingBox() ? 'Editar caja' : 'Crear caja' }}</h2>
+      <form [formGroup]="boxForm" (ngSubmit)="saveBox()" class="op-inline">
+        <label>Nombre <input formControlName="name" required></label>
+        <button type="submit" [disabled]="busy() || boxForm.invalid">Guardar caja</button>
+        <button *ngIf="editingBox()" type="button" class="secondary" (click)="editBox(null)">Cancelar</button>
+      </form>
+    </section>
+    <section class="panel">
+      <h2>Cajas registradas</h2>
+      <p *ngIf="!boxes().length" class="muted">Todavía no hay cajas.</p>
+      <div *ngIf="boxes().length" class="table-wrap"><table>
+        <thead><tr><th>Nombre</th><th>Estado</th><th>Cajeros asignados</th><th>Acciones</th></tr></thead>
+        <tbody><tr *ngFor="let b of boxes()">
+          <td>{{ b.name }}</td><td>{{ b.active ? 'Activa' : 'Inactiva' }}</td><td>{{ b.cashierIds.length }}</td>
+          <td><div class="op-table-action" *ngIf="b.active">
+            <button class="secondary" type="button" [disabled]="busy()" (click)="editBox(b)">Editar</button>
+            <button class="danger" type="button" [disabled]="busy()" (click)="removeBox(b)">Desactivar</button>
+          </div></td>
+        </tr></tbody>
+      </table></div>
+    </section>
+  </ng-template>
+</div>
