@@ -17,6 +17,8 @@ var connectionString = builder.Configuration.GetConnectionString("Caja")
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 builder.AddIdentityServices();
+builder.Services.AddOperations();
+builder.Services.AddBusiness();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {

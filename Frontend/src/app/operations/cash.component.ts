@@ -1,9 +1,12 @@
-import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, Validators } from '@angular/forms';
 import { firstValueFrom, forkJoin, Observable } from 'rxjs';
 import { Auth } from '../core/auth';
+import { apiMessage } from '../core/api-message';
 import { Feedback } from '../core/feedback';
+import { CashApi } from './cash.api';
+import { ClientsApi } from './clients.api';
+import { OperationsApi } from './operations.api';
 import {
   activeContract, attentionTypes, businessToday, Box, Client, Contract, InternetService, PaymentMethod, Ticket, ticketStates,
 } from './operations.models';
@@ -15,11 +18,17 @@ import {
   styleUrls: ['./operations.css'],
 })
 export class CashComponent implements OnInit {
-  private readonly api = inject(HttpClient);
+  private readonly cash = inject(CashApi);
+  private readonly clientsApi = inject(ClientsApi);
+  private readonly operations = inject(OperationsApi);
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly feedback = inject(Feedback);
   private readonly auth = inject(Auth);
   readonly busy = signal(false);
+  readonly loadError = signal<string | null>(null);
+  readonly actionError = signal<string | null>(null);
+  readonly lookupError = signal<string | null>(null);
+  readonly needsRefresh = signal(false);
   readonly boxes = signal<Box[]>([]);
   readonly tickets = signal<Ticket[]>([]);
   readonly services = signal<InternetService[]>([]);
@@ -52,10 +61,10 @@ export class CashComponent implements OnInit {
   private async load(): Promise<void> {
     const previous = this.activeTicket()?.id;
     const state = await firstValueFrom(forkJoin({
-      boxes: this.api.get<Box[]>('/api/boxes'),
-      tickets: this.api.get<Ticket[]>('/api/tickets'),
-      services: this.api.get<InternetService[]>('/api/services'),
-      methods: this.api.get<PaymentMethod[]>('/api/payment-methods'),
+      boxes: this.operations.boxes(),
+      tickets: this.operations.tickets(),
+      services: this.cash.services(),
+      methods: this.cash.paymentMethods(),
     }));
     this.boxes.set(state.boxes.filter(b => b.active));
     this.tickets.set(state.tickets);
@@ -67,35 +76,50 @@ export class CashComponent implements OnInit {
   async refresh(): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
-    try { await this.load(); } catch {}
+    try { await this.readCash(); }
     finally { this.busy.set(false); }
   }
 
-  async transition(request: Observable<unknown>, message: string): Promise<void> {
-    if (this.busy()) return;
+  private async readCash(): Promise<void> {
+    this.loadError.set(null);
+    try {
+      await this.load();
+      this.needsRefresh.set(false);
+    } catch (error) {
+      this.loadError.set(apiMessage(error, 'No se pudo cargar el estado de caja.'));
+    }
+  }
+
+  private async transition(request: Observable<unknown>, message: string): Promise<void> {
+    if (this.busy() || this.needsRefresh()) return;
     this.busy.set(true);
+    this.actionError.set(null);
     try {
       await firstValueFrom(request);
       this.feedback.ok(message);
-      await this.load();
-    } catch {}
+      this.needsRefresh.set(true);
+      await this.readCash();
+    } catch (error) {
+      this.actionError.set(apiMessage(error, 'No se pudo completar la operación de caja.'));
+    }
     finally { this.busy.set(false); }
   }
 
   open(box: Box): void {
-    void this.transition(this.api.post('/api/boxes/' + box.id + '/open', {}), 'Caja abierta.');
+    void this.transition(this.operations.openBox(box.id), 'Caja abierta.');
   }
 
   close(box: Box): void {
     if (this.activeTicket() && !window.confirm('Al cerrar la caja, el turno en atención volverá a pendiente. ¿Cerrar?')) return;
-    void this.transition(this.api.post('/api/boxes/' + box.id + '/close', {}), 'Caja cerrada.');
+    void this.transition(this.operations.closeBox(box.id), 'Caja cerrada.');
   }
 
   start(ticket: Ticket): void {
-    void this.transition(this.api.post('/api/tickets/' + ticket.id + '/start', {}), 'Turno en atención.');
+    void this.transition(this.operations.startTicket(ticket.id), 'Turno en atención.');
   }
 
   resetClient(clearId = true): void {
+    this.lookupError.set(null);
     this.client.set(null);
     this.contracts.set([]);
     this.searched.set(false);
@@ -105,20 +129,21 @@ export class CashComponent implements OnInit {
 
   async findClient(): Promise<void> {
     if (this.identification.invalid || this.busy()) { this.identification.markAsTouched(); return; }
-    this.resetClient(false);
+    this.lookupError.set(null);
     this.busy.set(true);
     try {
-      const clients = await firstValueFrom(this.api.get<Client[]>('/api/clients',
-        { params: { identification: this.identification.value } }));
-      const client = clients[0];
-      if (client?.active) {
-        const contracts = await firstValueFrom(this.api.get<Contract[]>('/api/contracts', { params: { clientId: client.id } }));
-        this.contracts.set(contracts.filter(activeContract));
-        if (this.contracts().length === 1) this.form.controls.contractId.setValue(this.contracts()[0].id);
-      }
+      const [client] = await firstValueFrom(this.clientsApi.list(this.identification.value));
+      const contracts = client?.active && this.activeTicket()?.type !== 'AC'
+        ? (await firstValueFrom(this.cash.contracts(client.id))).filter(activeContract) : [];
+      if (this.client()?.id !== client?.id) this.resetClient(false);
+      this.contracts.set(contracts);
+      if (contracts.length === 1) this.form.controls.contractId.setValue(contracts[0].id);
+      else if (!this.selectedContract) this.form.controls.contractId.setValue(0);
       this.client.set(client ?? null);
       this.searched.set(true);
-    } catch {}
+    } catch (error) {
+      this.lookupError.set(apiMessage(error, 'No se pudo buscar el cliente o sus contratos.'));
+    }
     finally { this.busy.set(false); }
   }
 
@@ -149,7 +174,7 @@ export class CashComponent implements OnInit {
 
   get canSubmit(): boolean {
     const t = this.activeTicket();
-    if (!t || !this.client()?.active || this.busy()) return false;
+    if (!t || !this.client()?.active || this.busy() || this.lookupError() || this.needsRefresh()) return false;
     const values = this.form.getRawValue();
     if (t.type !== 'AC' && !this.selectedContract) return false;
     switch (t.type) {
@@ -167,25 +192,25 @@ export class CashComponent implements OnInit {
     const client = this.client();
     if (!ticket || !client || !this.canSubmit) return;
     const { serviceId, paymentMethodId, endDate, amount, contractId } = this.form.getRawValue();
-    const contractUrl = '/api/contracts/' + contractId;
     const turnId = ticket.id;
     let request: Observable<unknown>;
     switch (ticket.type) {
       case 'AC':
-        request = this.api.post('/api/contracts', { turnId, clientId: client.id, serviceId, paymentMethodId, endDate });
+        request = this.cash.createContract({ turnId, clientId: client.id, serviceId, paymentMethodId, endDate });
         break;
       case 'PS':
-        request = this.api.post(contractUrl + '/payments', { turnId, amount });
+        if (amount === null) return;
+        request = this.cash.pay(contractId, turnId, amount);
         break;
       case 'CS':
-        request = this.api.post(contractUrl + '/replace', { turnId, serviceId });
+        request = this.cash.replace(contractId, turnId, serviceId);
         break;
       case 'FP':
-        request = this.api.put(contractUrl + '/payment-method', { turnId, paymentMethodId });
+        request = this.cash.changePaymentMethod(contractId, turnId, paymentMethodId);
         break;
       case 'CC':
         if (!window.confirm('¿Cancelar el contrato #' + contractId + ' de ' + client.firstName + ' ' + client.lastName + '?')) return;
-        request = this.api.delete(contractUrl, { params: { turnId } });
+        request = this.cash.cancelContract(contractId, turnId);
         break;
     }
     void this.transition(request, 'Operación registrada. Turno ' + ticket.code + ' atendido.');

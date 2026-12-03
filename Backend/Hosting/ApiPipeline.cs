@@ -21,6 +21,16 @@ public static class ActorClaims
 
 public sealed class ApiErrors(RequestDelegate next, ILogger<ApiErrors> logger)
 {
+    private static int ApplicationStatus(ApplicationErrorKind kind) => kind switch
+    {
+        ApplicationErrorKind.Invalid => 400,
+        ApplicationErrorKind.Unauthorized => 401,
+        ApplicationErrorKind.Forbidden => 403,
+        ApplicationErrorKind.NotFound => 404,
+        ApplicationErrorKind.Conflict => 409,
+        _ => 500
+    };
+
     public async Task InvokeAsync(HttpContext context)
     {
         try { await next(context); }
@@ -28,6 +38,7 @@ public sealed class ApiErrors(RequestDelegate next, ILogger<ApiErrors> logger)
         {
             var (status, message) = error switch {
                 DomainRuleException rule => (rule.Kind == DomainRuleKind.Conflict ? 409 : 400, rule.Message),
+                ApplicationError expected => (ApplicationStatus(expected.Kind), expected.Message),
                 ApiError expected => (expected.StatusCode, expected.Message),
                 BadHttpRequestException bad => (bad.StatusCode, "Revisa el formato de los datos enviados."),
                 PostgresException { SqlState: "P0001" } => (409, "Se agotó la numeración diaria de este tipo de atención."),

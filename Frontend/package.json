@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "ng serve --host 127.0.0.1 --proxy-config proxy.conf.json",
-    "build": "ng build"
+    "build": "ng build",
+    "test": "ng test --watch=false"
   },
   "dependencies": {
     "@angular/common": "21.2.26",
@@ -22,6 +23,8 @@
     "@angular/build": "21.2.31",
     "@angular/cli": "21.2.31",
     "@angular/compiler-cli": "21.2.26",
-    "typescript": "5.9.3"
+    "jsdom": "27.4.0",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18"
   }
 }

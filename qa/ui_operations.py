@@ -11,11 +11,12 @@ from playwright.sync_api import expect, sync_playwright
 BASE = os.getenv("QA_BASE_URL", "http://localhost:4200").rstrip("/")
 
 
-def api(path, payload, token=None):
+def api(path, payload=None, token=None, method=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    request = urllib.request.Request(BASE + "/api" + path, json.dumps(payload).encode(), headers)
+    data = json.dumps(payload).encode() if payload is not None else None
+    request = urllib.request.Request(BASE + "/api" + path, data, headers, method=method)
     with urllib.request.urlopen(request, timeout=15) as response:
         return json.load(response)
 
@@ -41,6 +42,32 @@ def login(page, user, password):
     page.locator("#password").fill(password)
     page.get_by_role("button", name="Ingresar").click()
     page.wait_for_url("**/welcome")
+
+
+def check_menu(browser):
+    username = os.environ["QA_ADMIN_USER"]
+    password = os.environ["QA_ADMIN_PASSWORD"]
+    page = browser.new_page()
+    login(page, username, password)
+    token = api("/auth/login", {"username": username, "password": password})["token"]
+    entry = next(item for item in api("/admin/menu", token=token)
+                 if item["role"] == "ADMIN" and item["path"] == "/dashboard")
+    heading = page.get_by_role("heading", name="Panel de indicadores")
+    page.goto(BASE + "/dashboard")
+    expect(heading).to_be_visible()
+    try:
+        api("/admin/menu/ADMIN", {**entry, "active": False}, token, "PUT")
+        page.reload()
+        page.wait_for_url("**/welcome")
+        expect(page.get_by_role("link", name=entry["label"], exact=True)).to_have_count(0)
+        page.goto(BASE + "/dashboard")
+        page.wait_for_url("**/welcome")
+    finally:
+        api("/admin/menu/ADMIN", entry, token, "PUT")
+    page.goto(BASE + "/dashboard")
+    expect(heading).to_be_visible()
+    page.close()
+    print("OK menú actualizado en la misma sesión, URL directa y recarga")
 
 
 def run():
@@ -154,6 +181,7 @@ def run():
         cashier.goto(BASE + "/dashboard")
         cashier.wait_for_url("**/welcome")
         assert not errors, errors
+        check_menu(browser)
         browser.close()
         print("OK cajero registra cliente, contrata, cobra, sustituye servicio, cambia pago, cancela y cierra caja")
         print("OK el guard redirige al cajero que intenta abrir el dashboard de administrador")

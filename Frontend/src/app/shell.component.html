@@ -15,7 +15,8 @@
         </nav>
         <div class="sidebar-account">
           <div><strong>{{user.username}}</strong><small>{{roles[user.role]}}</small></div>
-          <button type="button" class="logout" (click)="auth.logout()">Cerrar sesión</button>
+          <button type="button" class="logout" [disabled]="loggingOut()" (click)="signOut()">Cerrar sesión</button>
+          <app-screen-error [message]="logoutError()" />
         </div>
       </div>
     </aside>
@@ -25,8 +26,8 @@
   <main id="contenido"><router-outlet /></main>
 }
 @if (feedback.message(); as message) {
-  <div class="notice" [class.failure]="message.kind === 'error'" [attr.role]="message.kind === 'error' ? 'alert' : 'status'">
-    <span>{{message.text}}</span>
+  <div class="notice" role="status">
+    <span>{{message}}</span>
     <button type="button" (click)="feedback.clear()" aria-label="Cerrar mensaje">×</button>
   </div>
 }

@@ -9,7 +9,9 @@
       <button class="secondary" type="button" [disabled]="busy()" (click)="clearSearch()">Ver todos</button>
     </form>
     <p class="op-error" *ngIf="search.invalid && search.touched">Ingresa entre 10 y 13 dígitos.</p>
-    <p class="muted" *ngIf="!clients().length">No se encontraron clientes.</p>
+    <app-screen-error [message]="loadError()" [busy]="busy()" [retryable]="true" (retry)="refresh()" />
+    <app-screen-error [message]="listError()" />
+    <p class="muted" *ngIf="!loadError() && !clients().length">No se encontraron clientes.</p>
     <div class="table-wrap" *ngIf="clients().length"><table>
       <thead><tr><th>Cliente</th><th>Identificación</th><th>Estado</th><th>Acciones</th></tr></thead>
       <tbody><tr *ngFor="let c of clients()"><td>{{ c.firstName }} {{ c.lastName }}</td><td>{{ c.identification }}</td>
@@ -40,6 +42,7 @@
       </div>
       <label *ngIf="edited()" class="op-check"><input type="checkbox" formControlName="active"> Cliente activo</label>
       <p class="op-hint op-error" *ngIf="form.touched && form.invalid">Completa los campos y revisa el formato del correo, identificación, teléfono y dirección.</p>
+      <app-screen-error [message]="formError()" />
       <div class="actions">
         <button type="submit" [disabled]="busy() || !openBox()">{{ edited() ? 'Guardar cambios' : 'Registrar cliente' }}</button>
         <button *ngIf="edited()" type="button" class="secondary" [disabled]="busy()" (click)="clearForm()">Cancelar</button>
@@ -53,6 +56,7 @@
       <p class="op-hint">Guarda la hoja como CSV UTF-8. Usa estos encabezados y conserva los ceros iniciales de identificación y teléfono.</p>
       <code class="op-long">{{ csvColumns }}</code>
       <label>Archivo CSV <input type="file" accept=".csv,text/csv" #fileInput (change)="importedFile.set(fileInput.files?.item(0) ?? null)"></label>
+      <app-screen-error [message]="importError()" />
       <div><button type="submit" [disabled]="busy() || !importedFile() || !openBox()">Importar clientes</button></div>
     </form>
   </details>

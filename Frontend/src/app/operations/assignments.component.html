@@ -3,6 +3,8 @@
     <h1>{{ manager ? 'Asignación de turnos' : 'Cajas' }}</h1>
     <button type="button" class="secondary" [disabled]="busy()" (click)="refresh()">Actualizar</button>
   </header>
+  <app-screen-error [message]="loadError()" [busy]="busy()" [retryable]="true" (retry)="refresh()" />
+  <app-screen-error [message]="actionError()" />
 
   <ng-container *ngIf="manager; else boxAdmin">
     <div class="op-split">

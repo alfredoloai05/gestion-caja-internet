@@ -6,13 +6,14 @@ using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Caja;
 
-public sealed class Privacy
+public sealed class Privacy : IAccountSecurity
 {
     private readonly byte[] dataKey;
     private readonly byte[] indexKey;
     internal SymmetricSecurityKey SigningKey { get; }
     internal SymmetricSecurityKey WrappingKey { get; }
     private readonly PasswordHasher<string> hasher = new();
+    private readonly string dummyHash;
 
     public Privacy(IConfiguration configuration)
     {
@@ -26,6 +27,7 @@ public sealed class Privacy
         SigningKey = new SymmetricSecurityKey(Derive("signature"));
         WrappingKey = new SymmetricSecurityKey(Derive("key-wrap"));
         CryptographicOperations.ZeroMemory(root);
+        dummyHash = HashPassword(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
     }
 
     public string Encrypt(string value)
@@ -51,8 +53,13 @@ public sealed class Privacy
         Convert.ToHexString(HMACSHA256.HashData(indexKey, Encoding.UTF8.GetBytes(value.Trim().ToUpperInvariant())));
 
     internal string HashPassword(string password) => Encrypt(hasher.HashPassword("", password));
-    internal bool MatchesPassword(string encryptedHash, string password) =>
-        hasher.VerifyHashedPassword("", Decrypt(encryptedHash), password) != PasswordVerificationResult.Failed;
+    bool IAccountSecurity.MatchesPassword(string? encryptedHash, string password) =>
+        hasher.VerifyHashedPassword("", Decrypt(encryptedHash ?? dummyHash), password) != PasswordVerificationResult.Failed;
+
+    string IAccountSecurity.HashPassword(string password) => HashPassword(password);
+
+    string IAccountSecurity.Issue(int userId, string role, Guid session, DateTime expires) =>
+        Issue(userId, role, session, expires);
 
     internal const string Issuer = "caja-internet";
     internal const string Audience = "caja-web";

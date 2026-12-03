@@ -1,9 +1,8 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
-using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
-using Npgsql;
 
 namespace Caja;
 
@@ -13,10 +12,21 @@ public static class IdentityModule
     {
         var privacy = new Privacy(builder.Configuration);
         builder.Services.AddSingleton(privacy);
+        builder.Services.AddSingleton<IAccountSecurity>(privacy);
+        builder.Services.AddScoped<UserRepository>();
+        builder.Services.AddScoped<IUserDirectoryStore>(services => services.GetRequiredService<UserRepository>());
+        builder.Services.AddScoped<AccountStore>();
+        builder.Services.AddScoped<IAccountStore>(services => services.GetRequiredService<AccountStore>());
+        builder.Services.AddScoped<RoleMenuRepository>();
+        builder.Services.AddScoped<IRoleMenuStore>(services => services.GetRequiredService<RoleMenuRepository>());
+        builder.Services.AddScoped<IRecoveryMail, SmtpRecoveryMail>();
         builder.Services.AddScoped<UserDirectory>();
         builder.Services.AddScoped<AccountAccess>();
         builder.Services.AddScoped<CustomerIdentity>();
-        builder.Services.AddAuthorization();
+        builder.Services.AddScoped<RoleMenu>();
+        builder.Services.AddScoped<IAuthorizationHandler, MenuAuthorizationHandler>();
+        builder.Services.AddAuthorization(options =>
+            options.AddPolicy(MenuAuthorization.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new MenuAuthorization())));
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
             options.MapInboundClaims = false;
@@ -42,20 +52,15 @@ public static class IdentityModule
                 OnTokenValidated = async ctx =>
                 {
                     var principal = ctx.Principal;
-                    if (!Guid.TryParse(principal?.FindFirstValue("sid"), out var sid)
+                    if (principal is null || !Guid.TryParse(principal.FindFirstValue("sid"), out var sid)
                         || !int.TryParse(principal.FindFirstValue("sub"), out int actor))
                     {
                         ctx.Fail("Sesión inválida.");
                         return;
                     }
-                    var source = ctx.HttpContext.RequestServices.GetRequiredService<NpgsqlDataSource>();
-                    await using var db = await source.OpenConnectionAsync(ctx.HttpContext.RequestAborted);
-                    var valid = await db.ExecuteScalarAsync<bool>("""
-                        SELECT EXISTS(SELECT 1 FROM auth_sessions s JOIN app_users u ON u.id=s.user_id
-                          WHERE s.id=@sid AND u.id=@actor AND u.role=@role AND u.status='ACTIVE'
-                            AND s.revoked_at IS NULL AND s.expires_at>now())
-                        """, new { sid, actor, role = principal.FindFirstValue("role") });
-                    if (!valid) ctx.Fail("La sesión ha caducado.");
+                    var sessions = ctx.HttpContext.RequestServices.GetRequiredService<AccountStore>();
+                    if (!await sessions.IsValidSessionAsync(sid, actor, principal.FindFirstValue("role"), ctx.HttpContext.RequestAborted))
+                        ctx.Fail("La sesión ha caducado.");
                 }
             };
         });
@@ -91,53 +96,48 @@ public static class IdentityModule
 
         var users = app.MapGroup("/api/users").WithTags("Usuarios")
             .RequireAuthorization(policy => policy.RequireRole("ADMIN", "GESTOR"));
-        users.MapGet("", (ClaimsPrincipal user, UserDirectory directory) => directory.ListAsync(user.ActorId(), user.IsInRole("ADMIN")));
+        users.MapGet("", (ClaimsPrincipal user, UserDirectory directory) => directory.ListAsync(user.ActorId(), user.IsInRole("ADMIN")))
+            .RequireMenu(context => context.User.IsInRole("GESTOR") ? ["/users", "/assignments"] : ["/users"]);
         users.MapGet("/{id:int}", async (int id, ClaimsPrincipal user, UserDirectory directory) =>
             (await directory.ListAsync(user.ActorId(), user.IsInRole("ADMIN"), id)).SingleOrDefault()
-                ?? throw new ApiError(404, "Usuario no encontrado."));
+                ?? throw new ApplicationError(ApplicationErrorKind.NotFound, "Usuario no encontrado."))
+            .RequireMenu("/users");
         users.MapPost("", async (CreateUserInput input, ClaimsPrincipal user, UserDirectory directory) =>
         {
             var created = (await directory.CreateStaffAsync([input], user.ActorId(), user.IsInRole("ADMIN")))[0];
             return Results.Created($"/api/users/{created.Id}", created);
-        });
+        }).RequireMenu("/users");
         users.MapPost("/import", async (CreateUserInput[] inputs, ClaimsPrincipal user, UserDirectory directory) =>
         {
             var rows = await directory.CreateStaffAsync(inputs, user.ActorId(), true);
             return Results.Ok(new { count = rows.Count });
-        }).RequireAuthorization(policy => policy.RequireRole("ADMIN"));
+        }).RequireAuthorization(policy => policy.RequireRole("ADMIN")).RequireMenu("/users");
         users.MapPut("/{id:int}", (int id, EditUserInput input, UserDirectory directory) => directory.UpdateStaffAsync(id, input))
-            .RequireAuthorization(policy => policy.RequireRole("ADMIN"));
+            .RequireAuthorization(policy => policy.RequireRole("ADMIN")).RequireMenu("/users");
         users.MapPost("/{id:int}/approve", (int id, ClaimsPrincipal user, UserDirectory directory) =>
-            directory.ChangeStatusAsync(id, "ACTIVE", true, user.ActorId())).RequireAuthorization(policy => policy.RequireRole("ADMIN"));
+            directory.ChangeStatusAsync(id, "ACTIVE", true, user.ActorId()))
+            .RequireAuthorization(policy => policy.RequireRole("ADMIN")).RequireMenu("/users");
         users.MapPatch("/{id:int}/status", (int id, StatusInput input, ClaimsPrincipal user, UserDirectory directory) =>
         {
-            if (input.Status is not ("ACTIVE" or "INACTIVE" or "BLOCKED")) throw new ApiError(400, "Estado inválido.");
+            if (input.Status is not ("ACTIVE" or "INACTIVE" or "BLOCKED"))
+                throw new ApplicationError(ApplicationErrorKind.Invalid, "Estado inválido.");
             return directory.ChangeStatusAsync(id, input.Status, false, user.ActorId());
-        }).RequireAuthorization(policy => policy.RequireRole("ADMIN"));
+        }).RequireAuthorization(policy => policy.RequireRole("ADMIN")).RequireMenu("/users");
         users.MapDelete("/{id:int}", async (int id, ClaimsPrincipal user, UserDirectory directory) =>
         {
             await directory.ChangeStatusAsync(id, "DELETED", false, user.ActorId());
             return Results.NoContent();
-        }).RequireAuthorization(policy => policy.RequireRole("ADMIN"));
+        }).RequireAuthorization(policy => policy.RequireRole("ADMIN")).RequireMenu("/users");
+
+        var menu = app.MapGroup("/api/admin/menu").WithTags("Menú por rol")
+            .RequireAuthorization(policy => policy.RequireRole("ADMIN"));
+        menu.MapGet("", (RoleMenu service) => service.ListAsync());
+        menu.MapPut("/{role}", (string role, UpdateMenuInput input, RoleMenu service) => service.UpdateAsync(role, input));
     }
 
     public static async Task SeedIdentityAsync(this WebApplication app)
     {
         using var scope = app.Services.CreateScope();
-        var source = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>();
-        var users = scope.ServiceProvider.GetRequiredService<UserDirectory>();
-        await using var db = await source.OpenConnectionAsync();
-        await using var tx = await db.BeginTransactionAsync();
-        await db.ExecuteAsync("SELECT pg_advisory_xact_lock(731920641)", transaction: tx);
-        if (!await db.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 FROM app_users WHERE role='ADMIN')", transaction: tx))
-        {
-            string Read(string key) => app.Configuration["Bootstrap:" + key]
-                ?? throw new InvalidOperationException($"Falta Bootstrap__{key} para la creación inicial.");
-            var fields = IdentityRules.Validate(new(Read("Username"), "ADMIN", Read("Identification"), Read("Email")), staffOnly: false);
-            var password = Read("Password");
-            IdentityRules.Password(password);
-            await users.InsertAsync(db, tx, fields, password, "ACTIVE", null);
-        }
-        await tx.CommitAsync();
+        await scope.ServiceProvider.GetRequiredService<UserRepository>().SeedAdminAsync(app.Configuration);
     }
 }

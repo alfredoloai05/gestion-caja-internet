@@ -15,25 +15,48 @@
             "index": "src/index.html",
             "outputPath": "dist/caja",
             "tsConfig": "tsconfig.app.json",
-            "polyfills": ["zone.js"],
-            "assets": [{"glob": "**/*","input":"public"}],
-            "styles": ["node_modules/bootstrap/dist/css/bootstrap.min.css","src/styles.css"]
+            "polyfills": [
+              "zone.js"
+            ],
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "public"
+              }
+            ],
+            "styles": [
+              "node_modules/bootstrap/dist/css/bootstrap.min.css",
+              "src/styles.css"
+            ]
           },
           "configurations": {
-            "production": {"outputHashing": "all"},
-            "development": {"optimization": false,"sourceMap": true,"extractLicenses": false}
+            "production": {
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "sourceMap": true,
+              "extractLicenses": false
+            }
           },
           "defaultConfiguration": "production"
         },
         "serve": {
           "builder": "@angular/build:dev-server",
           "configurations": {
-            "development": {"buildTarget": "caja:build:development"}
+            "development": {
+              "buildTarget": "caja:build:development"
+            }
           },
           "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test"
         }
       }
     }
   },
-  "cli": {"analytics": false}
+  "cli": {
+    "analytics": false
+  }
 }

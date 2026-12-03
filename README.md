@@ -27,17 +27,11 @@ docker compose ps
 (Invoke-RestMethod 'http://localhost:4200/api/health').status
 ```
 
-Compose lee el `.env` que generaste en el paso 1. En el primer arranque, la API aplica las cinco migraciones y crea el administrador, la caja principal y los catálogos. Comprueba que los cuatro servicios estén en ejecución, que PostgreSQL figure como `healthy` y que la consulta de salud devuelva `ok`. Si la API aún está iniciando, espera unos segundos y repite la última línea.
+Compose lee el `.env` que generaste en el paso 1. En el primer arranque, la API aplica las seis migraciones y crea el administrador, la caja principal y los catálogos. Comprueba que los cuatro servicios estén en ejecución, que PostgreSQL figure como `healthy` y que la consulta de salud devuelva `ok`. Si la API aún está iniciando, espera unos segundos y repite la última línea.
 
 ### 3. Entrar como administrador
 
-Ejecuta en tu PowerShell local:
-
-```powershell
-(Select-String -LiteralPath .env -Pattern '^ADMIN_(USER|PASSWORD)=').Line
-```
-
-Abre [la aplicación](http://localhost:4200). En **Usuario**, escribe el valor de `ADMIN_USER` (por defecto, `admincaja1`). En **Contraseña**, pega el valor de `ADMIN_PASSWORD`. En ambos casos usa el texto que aparece **después del signo `=`**. La contraseña de acceso es la que acaba de mostrar tu propia terminal.
+Consulta `.env` en tu editor local. Abre [la aplicación](http://localhost:4200) e ingresa con los valores de `ADMIN_USER` y `ADMIN_PASSWORD`.
 
 Conserva ese `.env` mientras uses el mismo volumen de PostgreSQL. Contiene también la clave de cifrado de los datos. Si ya cambiaste la contraseña en la aplicación, ingresa con la vigente. La API solo usa `ADMIN_PASSWORD` para crear la cuenta inicial cuando todavía no existe un administrador.
 
@@ -95,7 +89,36 @@ El 1 de diciembre de 2026 se verificó en Windows con Docker Desktop y el motor 
 | Colección Postman con Newman | Código `0`. **110 solicitudes, 131 aserciones y 0 fallos**. |
 | `qa/ui_operations.py` con Playwright y Chromium | Código `0`. Asignación, cinco trámites, importación CSV y bloqueo de la ruta de indicadores para el cajero. |
 
-Para repetir la colección en Postman, impórtala, configura `adminUsername` y `adminPassword` como valores locales con las credenciales de tu `.env` y ejecuta todas las carpetas en orden con una iteración. El [workflow de GitHub Actions](.github/workflows/compose.yml) está configurado para levantar Compose y repetir el smoke en push y pull request.
+Para repetir la colección en Postman, impórtala, configura `adminUsername` y `adminPassword` como valores locales con las credenciales de tu `.env` y ejecuta todas las carpetas en orden con una iteración.
+
+### Pruebas de la revisión
+
+Con el SDK .NET 10, Node 24, Python y Docker Desktop con motor Linux, ejecuta desde la raíz:
+
+```powershell
+dotnet publish Backend/Caja.Api.csproj -c Release
+dotnet test Backend.Tests/Caja.Api.Tests.csproj -c Release
+npm.cmd --prefix Frontend ci
+npm.cmd --prefix Frontend test
+npm.cmd --prefix Frontend run build
+```
+
+Para las pruebas de integración, instala Newman en un directorio temporal, prepara Playwright y utiliza el ejecutor de la revisión:
+
+```powershell
+$env:QA_NEWMAN_DIR = Join-Path ([IO.Path]::GetTempPath()) ('caja-newman-' + [guid]::NewGuid())
+npm.cmd --prefix $env:QA_NEWMAN_DIR install --no-audit --no-fund newman@6.2.3
+$cajaVenv = Join-Path ([IO.Path]::GetTempPath()) ('caja-python-' + [guid]::NewGuid())
+python -m venv $cajaVenv
+$cajaPython = Join-Path $cajaVenv 'Scripts/python.exe'
+& $cajaPython -m pip install playwright==1.58.0
+& $cajaPython -m playwright install chromium
+& $cajaPython qa/run_integration.py
+```
+
+El ejecutor usa puertos dedicados (`14200`, `18080` y `18025`), credenciales generadas y un volumen por escenario. Prueba la actualización desde la entrega aprobada y el arranque en una base vacía. Ejecuta los controles de acceso, el smoke con Mailpit, todas las colecciones Newman y Chromium. Los volúmenes se conservan al detener los proyectos de prueba. El [workflow de GitHub Actions](.github/workflows/compose.yml) está configurado para ejecutar esta misma secuencia además de las compilaciones y pruebas unitarias.
+
+El 2 de diciembre de 2026 pasaron las compilaciones de producción, 44 pruebas de .NET y 10 de Angular. Con PostgreSQL y Mailpit portátiles en Windows pasaron ambas rutas de migración, los controles de acceso, el smoke y Chromium. Newman ejecutó 110 solicitudes y 131 aserciones sin fallos. El arranque de la revisión en Docker Desktop quedó pendiente por un error de su almacén de imágenes. CI está configurado y queda pendiente de ejecución para estos cambios.
 
 ## Decisiones de diseño
 
@@ -104,3 +127,4 @@ Para repetir la colección en Postman, impórtala, configura `adminUsername` y `
 - El archivo de carga es CSV UTF-8, una de las opciones del enunciado. En el navegador se analiza el archivo y en el servidor se comprueba y confirma el lote en una transacción.
 - La cuenta cliente está vinculada a la ficha. Para el primer acceso usa el correo, sin distribuir contraseñas comunes.
 - El esquema del enunciado es orientativo. La colección cubre las operaciones REST de las entidades de negocio y el acceso de usuarios. Las tablas auxiliares, como menús, sesiones y correlativos, se ejercitan a través de los flujos que las usan.
+- El quinto fallo consecutivo bloquea el acceso a la cuenta durante quince minutos y revoca sus sesiones. La recuperación de contraseña limpia el bloqueo. Los permisos de cada pantalla se consultan en PostgreSQL y pueden administrarse desde **Menú por rol**.

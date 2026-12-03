@@ -2,6 +2,8 @@
   <header class="page-head"><h1>Atención en caja</h1>
     <button type="button" class="secondary" [disabled]="busy()" (click)="refresh()">Actualizar</button>
   </header>
+  <app-screen-error [message]="loadError()" [busy]="busy()" [retryable]="true" (retry)="refresh()" />
+  <app-screen-error [message]="actionError()" />
 
   <section class="panel">
     <h2>Mis cajas</h2>
@@ -12,8 +14,8 @@
         <td>{{ b.name }}</td>
         <td>{{ b.id === mine()?.id ? 'Abierta por ti' : b.operatorId ? 'Abierta en otra sesión' : 'Disponible' }}</td>
         <td><button *ngIf="b.id === mine()?.id; else openButton" class="secondary" type="button"
-              [disabled]="busy()" (click)="close(b)">Cerrar caja</button>
-          <ng-template #openButton><button type="button" [disabled]="busy() || !!b.operatorId || !!mine()" (click)="open(b)">Abrir caja</button></ng-template>
+              [disabled]="busy() || needsRefresh()" (click)="close(b)">Cerrar caja</button>
+          <ng-template #openButton><button type="button" [disabled]="busy() || needsRefresh() || !!b.operatorId || !!mine()" (click)="open(b)">Abrir caja</button></ng-template>
         </td>
       </tr></tbody>
     </table></div>
@@ -28,6 +30,7 @@
       </label>
       <button type="submit" [disabled]="busy() || identification.invalid">Buscar cliente</button>
     </form>
+    <app-screen-error [message]="lookupError()" [busy]="busy()" [retryable]="true" (retry)="findClient()" />
     <p class="op-error" *ngIf="identification.touched && identification.invalid">Ingresa una identificación de 10 a 13 dígitos.</p>
     <p *ngIf="searched() && !client()">Cliente sin registrar.
       <a routerLink="/clients" [state]="{ identification: identification.value }">Registrar cliente</a>
@@ -75,7 +78,7 @@
       <thead><tr><th>Turno</th><th>Atención</th><th>Caja</th><th>Acción</th></tr></thead>
       <tbody><tr *ngFor="let t of pending()">
         <td>{{ t.code }}</td><td>{{ attentionTypes[t.type] }}</td><td>{{ boxName(t.boxId) }}</td>
-        <td><button type="button" [disabled]="busy() || !!activeTicket() || mine()?.id !== t.boxId" (click)="start(t)">Iniciar atención</button></td>
+        <td><button type="button" [disabled]="busy() || needsRefresh() || !!activeTicket() || mine()?.id !== t.boxId" (click)="start(t)">Iniciar atención</button></td>
       </tr></tbody>
     </table></div>
   </section>

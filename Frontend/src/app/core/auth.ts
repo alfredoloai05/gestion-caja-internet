@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
-import { catchError, firstValueFrom, of, tap } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { firstValueFrom, tap } from 'rxjs';
+import { AuthApi } from './auth.api';
 
 export type Role = 'ADMIN' | 'GESTOR' | 'CAJERO' | 'CLIENTE';
 export interface AuthUser {
@@ -14,8 +15,8 @@ export interface AuthUser {
   createdBy?: number | null;
 }
 export interface MenuItem { path: string; label: string }
-interface Profile { user: AuthUser; menu: MenuItem[] }
-interface LoginResponse extends Profile { token: string }
+export interface Profile { user: AuthUser; menu: MenuItem[]; permissions: string[] }
+type ProfileStatus = 'active' | 'anonymous' | 'unavailable';
 
 export const roles: Record<Role, string> = {
   ADMIN: 'Administrador', GESTOR: 'Gestor', CAJERO: 'Cajero', CLIENTE: 'Cliente'
@@ -28,51 +29,65 @@ export const passwordPattern = /^(?=.*[A-Z])(?=.*[0-9]).{8,30}$/;
 
 @Injectable({ providedIn: 'root' })
 export class Auth {
-  private http = inject(HttpClient);
-  private router = inject(Router);
-  readonly user = signal<AuthUser | null>(null);
-  readonly menu = signal<MenuItem[]>([]);
+  private readonly api = inject(AuthApi);
+  private readonly router = inject(Router);
+  private readonly profile = signal<Profile | null>(null);
+  private pendingProfile?: { token: string; result: Promise<ProfileStatus> };
+  readonly user = computed(() => this.profile()?.user ?? null);
+  readonly menu = computed(() => this.profile()?.menu ?? []);
 
   token(): string | null { return sessionStorage.getItem('caja.token'); }
+  permits(path: string): boolean { return this.profile()?.permissions?.includes(path) ?? false; }
+  landing(): string { return this.permits('/welcome') ? '/welcome' : '/acceso'; }
 
-  async restore(): Promise<void> {
-    if (!this.token()) return;
-    await firstValueFrom(this.http.get<Profile>('/api/auth/me').pipe(
-      tap(profile => this.applyProfile(profile)),
-      catchError(() => of(null))
-    ));
+  refresh(): Promise<ProfileStatus> {
+    const token = this.token();
+    if (!token) return Promise.resolve('anonymous');
+    if (this.pendingProfile?.token === token) return this.pendingProfile.result;
+    const result = this.loadProfile(token).finally(() => {
+      if (this.pendingProfile?.result === result) this.pendingProfile = undefined;
+    });
+    this.pendingProfile = { token, result };
+    return result;
+  }
+
+  private async loadProfile(token: string): Promise<ProfileStatus> {
+    try {
+      const profile = await firstValueFrom(this.api.profile());
+      if (token !== this.token()) return this.user() ? 'active' : 'anonymous';
+      this.profile.set(profile);
+      return 'active';
+    } catch (error) {
+      if (token !== this.token()) return this.user() ? 'active' : 'anonymous';
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.invalidate(token);
+        return 'anonymous';
+      }
+      return 'unavailable';
+    }
   }
 
   login(username: string, password: string) {
-    return this.http.post<LoginResponse>('/api/auth/login', { username, password }).pipe(
-      tap(result => {
-        sessionStorage.setItem('caja.token', result.token);
-        this.applyProfile(result);
+    return this.api.login(username, password).pipe(
+      tap(({ token, ...profile }) => {
+        sessionStorage.setItem('caja.token', token);
+        this.profile.set(profile);
       })
     );
   }
 
-  logout(): void {
-    this.http.post('/api/auth/logout', {}).subscribe({ next: () => this.endSession(), error: () => {} });
+  logout() {
+    const token = this.token();
+    return this.api.logout().pipe(tap(() => {
+      if (token) this.invalidate(token);
+    }));
   }
 
-  endSession(): void {
+  invalidate(token: string): void {
+    if (this.token() !== token) return;
+    const wasAuthenticated = !!this.user();
     sessionStorage.removeItem('caja.token');
-    this.user.set(null);
-    this.menu.set([]);
-    void this.router.navigateByUrl('/login');
-  }
-
-  private applyProfile(profile: Profile): void {
-    this.user.set(profile.user);
-    this.menu.set(profile.menu);
+    this.profile.set(null);
+    if (wasAuthenticated) void this.router.navigateByUrl('/login');
   }
 }
-
-export const roleGuard: CanActivateFn = route => {
-  const user = inject(Auth).user();
-  const router = inject(Router);
-  if (!user) return router.parseUrl('/login');
-  const allowed = route.data['roles'] as Role[] | undefined;
-  return !allowed || allowed.includes(user.role) || router.parseUrl('/welcome');
-};

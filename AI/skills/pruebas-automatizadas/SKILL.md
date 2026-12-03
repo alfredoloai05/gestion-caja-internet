@@ -15,7 +15,9 @@ Trabaja desde la raíz sobre una instalación local de demostración. Las prueba
 
 Usa el prompt oculto del smoke o carga `QA_ADMIN_USER` y `QA_ADMIN_PASSWORD` en el entorno del proceso desde `.env`. Detecta Newman y Playwright antes de instalar herramientas. Si faltan, usa un directorio temporal fuera del repositorio.
 
-El smoke reproduce la carrera. Newman comprueba el conflicto después de una apertura previa. Para explicar el cobro inválido, sigue `Contracts.Attend` y `Pay` en [Contracts.cs](../../../Backend/Features/Business/Contracts.cs). El turno se actualiza dentro de la transacción y el importe se rechaza antes de insertar el pago. El reintento sobre el mismo turno demuestra la reversión del cambio de estado. La importación inválida comprueba que una fila válida anterior no queda guardada.
+El smoke reproduce la carrera. Newman comprueba el conflicto después de una apertura previa. Para explicar el cobro inválido, sigue [Contracts.cs](../../../Backend/Application/Business/Contracts.cs) hasta el puerto que ejecuta el trámite dentro de la transacción. El turno se actualiza en esa transacción y el importe se rechaza antes de insertar el pago. El reintento sobre el mismo turno demuestra la reversión del cambio de estado. La importación inválida comprueba que una fila válida anterior no queda guardada.
+
+Usa [el ejecutor aislado](../../../qa/run_integration.py) para verificar las migraciones y los casos nuevos de bloqueo concurrente, recuperación y cambio de permisos con el mismo token.
 
 Registra el primer fallo, la prueba que lo detectó y su resultado al repetirla. Incluye códigos de salida y conteos de Newman. Mantén fuera de los informes las claves, los tokens y los enlaces de recuperación.
 

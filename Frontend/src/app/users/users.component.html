@@ -10,6 +10,7 @@
       @if (!editing()) { <label>Contraseña inicial<input formControlName="password" type="password" autocomplete="new-password"><small>De 8 a 30 caracteres, con una mayúscula y un número.</small></label> }
     </div>
     @if (form.touched && form.invalid) { <p class="field-error" role="status">Revisa los campos marcados antes de guardar.</p> }
+    <app-screen-error [message]="formError()" />
     <div class="actions"><button type="submit" [disabled]="busy()">{{editing() ? 'Guardar cambios' : 'Registrar usuario'}}</button>
       @if (editing()) { <button class="secondary" type="button" (click)="edit(null)">Cancelar edición</button> }
     </div>
@@ -18,10 +19,14 @@
 @if (auth.user()?.role === 'ADMIN') {
   <section class="panel"><h2>Carga masiva</h2><p class="muted">Guarda la hoja de Excel como CSV UTF-8. Conserva las identificaciones como texto y usa los valores CAJERO o GESTOR para el rol.</p>
     <a href="usuarios.csv" download>Descargar plantilla CSV</a>
-    <label class="file-field">Importar usuarios<input #file type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="importFile(file)"></label>
+    <label class="file-field">Importar usuarios<input #file type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="selectedFile.set(file.files?.item(0) ?? null)"></label>
+    <app-screen-error [message]="importError()" />
+    <div class="actions"><button type="button" [disabled]="busy() || !selectedFile()" (click)="importFile(file)">Cargar archivo</button></div>
   </section>
 }
 <section class="panel"><h2>Usuarios registrados</h2>
+  <app-screen-error [message]="loadError()" [busy]="busy()" [retryable]="true" (retry)="load()" />
+  <app-screen-error [message]="tableError()" />
   <div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th>
     @if (auth.user()?.role === 'ADMIN') { <th>Administrar</th> }</tr></thead>
     <tbody>@for (u of users(); track u.id) { <tr><td><strong>{{u.username}}</strong></td><td>{{roles[u.role]}}</td><td><span class="badge">{{states[u.status]}}</span></td>
@@ -31,7 +36,7 @@
           @if (u.status === 'PENDING') { <button type="button" [disabled]="busy()" (click)="approve(u)">Aprobar</button> }
           @else { <select #status aria-label="Cambiar estado de usuario" [disabled]="busy()" (change)="changeStatus(u,status.value); status.value=''">
             <option value="">Cambiar estado…</option>
-            @for (s of ['ACTIVE','BLOCKED','INACTIVE']; track s) { @if (s !== u.status) { <option [value]="s">{{states[s]}}</option> } }
+            @for (s of staffStatuses; track s) { @if (s !== u.status) { <option [value]="s">{{states[s]}}</option> } }
           </select> }
           <button type="button" class="danger" [disabled]="busy()" (click)="remove(u)">Dar de baja</button></div>
         } @else { <span class="muted">—</span> }</td>

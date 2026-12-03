@@ -14,6 +14,7 @@
     <label>Hasta<input type="date" required [(ngModel)]="to" name="to" [min]="from"></label>
     <button type="submit" [disabled]="busy()">Aplicar filtro</button>
   </form>
+  <app-screen-error [message]="error()" [busy]="busy()" [retryable]="readFailed()" (retry)="load()" />
   @if (report(); as data) {
     @for (group of groups; track group.key) {
       <h3 class="table-title">{{group.title}}</h3>

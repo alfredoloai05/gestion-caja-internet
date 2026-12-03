@@ -1,25 +1,41 @@
-name: Prueba de integración con Docker Compose
+name: Compilación y pruebas de caja
 on: [push, pull_request]
 permissions:
   contents: read
 jobs:
   integrar:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Configurar y construir el sistema
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compilar y probar .NET
         run: |
-          python3 scripts/configurar.py
-          docker compose up --build -d
-      - name: Comprobar comunicación desde Nginx
-        run: curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://localhost:4200/api/health
-      - name: Probar los cuatro roles y la exclusión de caja
+          dotnet publish Backend/Caja.Api.csproj -c Release
+          dotnet test Backend.Tests/Caja.Api.Tests.csproj -c Release
+      - name: Compilar y probar Angular
+        working-directory: Frontend
         run: |
-          set -a
-          . ./.env
-          set +a
-          QA_ADMIN_USER="$ADMIN_USER" QA_ADMIN_PASSWORD="$ADMIN_PASSWORD" python3 qa/smoke.py --mailpit-url http://localhost:8025
-      - name: Detener los servicios del runner
-        if: always()
-        run: docker compose down
+          npm ci
+          npm test
+          npm run build
+      - name: Preparar Newman y Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/newman" --no-audit --no-fund newman@6.2.3
+          python -m pip install playwright==1.58.0
+          python -m playwright install --with-deps chromium
+      - name: Verificar migraciones, reglas de acceso y recorrido completo
+        run: |
+          QA_NEWMAN_DIR="$RUNNER_TEMP/newman" python qa/run_integration.py

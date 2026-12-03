@@ -1,20 +1,12 @@
-using System.Globalization;
-using System.Security.Claims;
 using Dapper;
 using Npgsql;
 
 namespace Caja;
 
-public static partial class Operations
+internal sealed class PgIndicatorQueries(NpgsqlDataSource source) : IIndicatorQueries
 {
-    public record PendingUser(int Id, string Username);
-    public record SessionCounts(int ActiveSessions, int InactiveSessions, int BlockedUsers);
-    public record Metric(string Dimension, int Id, string Name, int Assigned, int Attended);
-
-    private static async Task<IResult> Welcome(ClaimsPrincipal user, NpgsqlDataSource source)
+    public async Task<WelcomeView> Welcome(string role, int actorId)
     {
-        var role = user.Role();
-        var actorId = user.ActorId();
         await using var db = await source.OpenConnectionAsync();
         var attendedToday = await db.ExecuteScalarAsync<int>("""
             SELECT count(*)::int FROM ops_tickets t
@@ -26,33 +18,17 @@ public static partial class Operations
                        SELECT 1 FROM ticket_clients tc JOIN clients c ON c.id=tc.client_id
                        WHERE tc.turn_id=t.id AND c.user_id=@actorId)))
             """, new { role, actorId, zone = TicketRules.BusinessTimeZone });
-        IEnumerable<PendingUser> pendingUsers = role == "GESTOR"
+        var pendingUsers = role == "GESTOR"
             ? await db.QueryAsync<PendingUser>("""
                 SELECT id, username FROM app_users WHERE created_by=@actorId AND status='PENDING' ORDER BY username
                 """, new { actorId })
             : Array.Empty<PendingUser>();
-        return Results.Ok(new { attendedToday, pendingUsers });
+        return new(attendedToday, pendingUsers);
     }
 
-    private static DateOnly ReadDate(string? value, DateOnly fallback)
+    public async Task<(SessionCounts, IEnumerable<ActivityMetric>)> Dashboard(DateTime startUtc, DateTime endUtc)
     {
-        if (string.IsNullOrWhiteSpace(value)) return fallback;
-        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
-            return day;
-        throw new ApiError(400, "La fecha debe tener formato AAAA-MM-DD.");
-    }
-
-    private static async Task<IResult> Dashboard(string? from, string? to, NpgsqlDataSource source)
-    {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(TicketRules.BusinessTimeZone);
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
-        var end = ReadDate(to, today);
-        var start = ReadDate(from, end);
-        if (start > end || end == DateOnly.MaxValue) throw new ApiError(400, "Revisa el rango de fechas.");
-        var startUtc = TimeZoneInfo.ConvertTimeToUtc(start.ToDateTime(TimeOnly.MinValue), zone);
-        var endUtc = TimeZoneInfo.ConvertTimeToUtc(end.AddDays(1).ToDateTime(TimeOnly.MinValue), zone);
         await using var db = await source.OpenConnectionAsync();
-
         var sessions = await db.QuerySingleAsync<SessionCounts>("""
             WITH users_and_sessions AS (
                 SELECT u.status, u.status='ACTIVE' AND EXISTS (
@@ -65,8 +41,7 @@ public static partial class Operations
                    count(*) FILTER (WHERE status='BLOCKED')::int AS blockedUsers
             FROM users_and_sessions
             """);
-
-        var metrics = await db.QueryAsync<Metric>("""
+        var metrics = await db.QueryAsync<ActivityMetric>("""
             WITH affected AS (
                 SELECT d.dimension, d.id,
                     count(*) FILTER (WHERE t.created_at >= @startUtc AND t.created_at < @endUtc)::int AS assigned,
@@ -85,11 +60,6 @@ public static partial class Operations
             FROM entities e LEFT JOIN affected a ON a.dimension=e.dimension AND a.id=e.id
             WHERE e.show_empty OR a.id IS NOT NULL ORDER BY e.name, e.id
             """, new { startUtc, endUtc });
-        var byDimension = metrics.ToLookup(m => m.Dimension, m => new { m.Id, m.Name, m.Assigned, m.Attended });
-        return Results.Ok(new
-        {
-            sessions.ActiveSessions, sessions.InactiveSessions, sessions.BlockedUsers,
-            Boxes = byDimension["box"], Cashiers = byDimension["cashier"], Managers = byDimension["manager"]
-        });
+        return (sessions, metrics);
     }
 }

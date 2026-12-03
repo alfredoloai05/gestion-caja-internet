@@ -76,11 +76,15 @@ th { color: #52685c; font-size: .78rem; }
 .row-actions button, .row-actions select { width: auto; font-size: .8rem; padding: .3rem .5rem; min-height: 2.15rem; }
 .field-note { display: block; min-height: .65rem; margin: .1rem 0 .4rem; }
 .field-error { margin: .5rem 0; color: #953c31; }
+.screen-error { margin: .75rem 0; }
+.screen-error button { margin-top: .25rem; }
+.sidebar .screen-error .field-error { color: #ffd1c5; }
+.access-status { width: min(100% - 2rem, 38rem); margin: clamp(1rem, 8vh, 4rem) auto; }
+.menu-toggle { display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; align-self: end; }
 .loading-line { position: fixed; inset: 0 0 auto; height: 4px; background: #c4df96; z-index: 80; overflow: hidden; }
 .loading-line::after { content: ''; width: 40%; height: 100%; display: block; background: #297f52; animation: slide 1.3s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(350%); } }
 .notice { position: fixed; right: 1rem; bottom: 1rem; z-index: 60; max-width: min(34rem,calc(100vw - 2rem)); background: #153f32; color: #fff; border-radius: .6rem; padding: .7rem .7rem .7rem 1rem; display: flex; align-items: center; gap: 1rem; box-shadow: 0 .4rem 1.3rem #15292033; }
-.notice.failure { background: #80332b; }
 .notice button { background: transparent; padding: .2rem .6rem; font-size: 1.3rem; min-height: 2.2rem; }
 .access-layout { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 47% 53%; background: #fbfcf8; }
 .access-brand { position: relative; isolation: isolate; overflow: hidden; background: #153e34; color: #f5f8ec; padding: clamp(2rem, 6vw, 6rem); display: flex; flex-direction: column; justify-content: space-between; gap: 4rem; }

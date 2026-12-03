@@ -1,0 +1,49 @@
+<header class="page-head"><h1>Administrar menú</h1></header>
+<section class="panel">
+  <h2>Opciones por rol</h2>
+  <div class="toolbar">
+    <label>Rol
+      <select [formControl]="roleFilter" (change)="edit(null)">
+        @for (role of roleOptions; track role) {
+          <option [ngValue]="role">{{roles[role]}}</option>
+        }
+      </select>
+    </label>
+  </div>
+  <app-screen-error [message]="loadError()" [busy]="busy()" [retryable]="true" (retry)="load()" />
+  @if (currentEntries.length) {
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Opción</th><th>Ruta</th><th>Posición</th><th>Estado</th><th>Acción</th></tr></thead>
+        <tbody>
+          @for (entry of currentEntries; track entry.path) {
+            <tr>
+              <td>{{entry.label}}</td><td>{{entry.path}}</td><td>{{entry.position}}</td>
+              <td>{{entry.active ? 'Activa' : 'Inactiva'}}</td>
+              <td><button type="button" class="secondary" [disabled]="busy()" (click)="edit(entry)"
+                          [attr.aria-label]="'Editar ' + entry.label">Editar</button></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+@if (editing(); as entry) {
+  <section class="panel">
+    <h2>Editar {{entry.label}}</h2>
+    <p class="muted">{{roles[entry.role]}} · {{entry.path}}</p>
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <div class="form-grid">
+        <label>Nombre en el menú<input formControlName="label" required maxlength="80"></label>
+        <label>Posición<input formControlName="position" type="number" min="1" step="1" required></label>
+        <label class="menu-toggle"><input formControlName="active" type="checkbox"> Opción activa</label>
+      </div>
+      <app-screen-error [message]="saveError()" />
+      <div class="actions">
+        <button type="submit" [disabled]="busy()">Guardar opción</button>
+        <button type="button" class="secondary" [disabled]="busy()" (click)="edit(null)">Cancelar</button>
+      </div>
+    </form>
+  </section>
+}

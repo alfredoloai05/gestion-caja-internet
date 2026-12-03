@@ -1,5 +1,6 @@
 @if (auth.user(); as user) {
   <header class="page-head"><p class="eyebrow">Inicio</p><h1>Hola, {{user.username}}</h1></header>
+  <app-screen-error [message]="error()" [busy]="busy()" [retryable]="true" (retry)="load()" />
   <div class="overview-grid">
     <section class="panel"><h2>Tu cuenta</h2>
       <dl class="detail-list">

@@ -23,6 +23,7 @@ Si el frontend Docker ya ocupa el puerto 4200, puedes detener solo ese servicio 
 
 ```bash
 npm run build
+npm test
 ```
 
 La compilación genera los archivos en `dist/caja/browser` y comprueba los tipos en clases y plantillas. En desarrollo, `proxy.conf.json` reenvía las peticiones a la API. En Docker, `nginx.conf` resuelve el servicio `api:8080`. Nginx también facilita la recarga directa de una ruta de Angular.
@@ -38,12 +39,13 @@ La compilación genera los archivos en `dist/caja/browser` y comprueba los tipos
 | `/assignments` | Administrador para cajas, gestor para asignaciones | `src/app/operations/assignments.component.ts` |
 | `/cash` | Cajero | `src/app/operations/cash.component.ts` |
 | `/clients` | Cajero | `src/app/operations/clients.component.ts` |
+| `/menu` | Administrador | `src/app/menu/menu.component.ts` |
 
-`src/main.ts` arranca Angular, registra el interceptor y recupera la sesión con `GET /api/auth/me` al recargar la pestaña. `app.routes.ts` relaciona cada ruta con su módulo. El guard `roleGuard` de `core/auth.ts` decide qué pantalla puede abrirse y la API vuelve a verificar el rol en cada operación.
+El guard de `core/permission.guard.ts` consulta `GET /api/auth/me` para decidir si puede abrir una ruta. El mismo control se aplica al entrar mediante una URL directa y al recargar. La aplicación vuelve a consultar los permisos durante una sesión abierta. La API verifica el permiso vigente y el rol para la operación, además de las comprobaciones de titularidad del caso de uso.
 
 La respuesta del login contiene el usuario, sus opciones de menú y el token. `shell.component.html` dibuja la barra lateral a partir de esas opciones y se adapta a un menú desplegable en móvil. Las entradas provienen de la tabla `role_menu`. El token se guarda en `sessionStorage` por pestaña, se transmite únicamente a rutas relativas que comienzan con `/api/` y se revoca en el servidor al cerrar sesión.
 
-`core/api.interceptor.ts` agrega la cabecera de autorización, lleva la cuenta de solicitudes pendientes y comunica fallos a `core/feedback.ts`. El contador permite mostrar el progreso mientras quede alguna petición activa. El diseño usa Bootstrap 5 como base y la hoja `src/styles.css` para los estilos compartidos. Operaciones mantiene sus reglas específicas en `operations/operations.css`.
+`core/api.interceptor.ts` agrega la cabecera de autorización y lleva la cuenta de solicitudes pendientes. Los servicios `*.api.ts` encapsulan las peticiones tipadas. Cada pantalla muestra el error de su operación, permite reintentar lecturas y conserva los datos del formulario ante un envío rechazado. El diseño usa Bootstrap 5 y `src/styles.css` para los estilos compartidos.
 
 ## Cargas masivas
 

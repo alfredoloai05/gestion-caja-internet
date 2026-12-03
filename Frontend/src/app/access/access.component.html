@@ -22,6 +22,7 @@
           <input id="password" type="password" [formControl]="password" [attr.autocomplete]="mode === 'reset' ? 'new-password' : 'current-password'" [attr.aria-invalid]="password.touched && password.invalid" aria-describedby="pass-help">
           <small id="pass-help" class="field-note">{{mode === 'reset' || (password.touched && password.invalid) ? 'Entre 8 y 30 caracteres, con una mayúscula y un número.' : ''}}</small>
         }
+        <app-screen-error [message]="error()" />
         <button class="primary" type="submit" [disabled]="busy()">{{busy() ? 'Procesando…' : mode === 'login' ? 'Ingresar' : mode === 'forgot' ? 'Enviar enlace' : 'Guardar contraseña'}}</button>
       </form>
     }

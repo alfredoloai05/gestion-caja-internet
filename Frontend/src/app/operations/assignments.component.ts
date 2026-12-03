@@ -1,8 +1,10 @@
-import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, Validators } from '@angular/forms';
 import { firstValueFrom, forkJoin, of } from 'rxjs';
 import { Auth } from '../core/auth';
+import { apiMessage } from '../core/api-message';
+import { UsersApi } from '../users/users.api';
+import { OperationsApi } from './operations.api';
 import { Feedback } from '../core/feedback';
 import { attentionTypes, AttentionType, Box, Cashier, Ticket, ticketStates } from './operations.models';
 
@@ -13,7 +15,8 @@ import { attentionTypes, AttentionType, Box, Cashier, Ticket, ticketStates } fro
   styleUrls: ['./operations.css'],
 })
 export class AssignmentsComponent implements OnInit {
-  private readonly api = inject(HttpClient);
+  private readonly api = inject(OperationsApi);
+  private readonly usersApi = inject(UsersApi);
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly feedback = inject(Feedback);
   readonly auth = inject(Auth);
@@ -22,6 +25,8 @@ export class AssignmentsComponent implements OnInit {
   readonly cashiers = signal<Cashier[]>([]);
   readonly tickets = signal<Ticket[]>([]);
   readonly busy = signal(false);
+  readonly loadError = signal<string | null>(null);
+  readonly actionError = signal<string | null>(null);
   readonly editing = signal<Ticket | null>(null);
   readonly editingBox = signal<Box | null>(null);
   readonly selectedCashiers = signal<number[]>([]);
@@ -40,9 +45,9 @@ export class AssignmentsComponent implements OnInit {
 
   private async load(): Promise<void> {
     const data = await firstValueFrom(forkJoin({
-      boxes: this.api.get<Box[]>('/api/boxes'),
-      users: this.manager ? this.api.get<Cashier[]>('/api/users') : of([] as Cashier[]),
-      tickets: this.manager ? this.api.get<Ticket[]>('/api/tickets') : of([] as Ticket[]),
+      boxes: this.api.boxes(),
+      users: this.manager ? this.usersApi.list() : of([] as Cashier[]),
+      tickets: this.manager ? this.api.tickets() : of([] as Ticket[]),
     }));
     this.boxes.set(data.boxes);
     this.cashiers.set(data.users.filter(u => u.role === 'CAJERO' && u.status === 'ACTIVE'));
@@ -85,25 +90,33 @@ export class AssignmentsComponent implements OnInit {
   async refresh(): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
-    try { await this.load(); } catch {}
+    try { await this.readAssignments(); }
     finally { this.busy.set(false); }
+  }
+
+  private async readAssignments(): Promise<void> {
+    this.loadError.set(null);
+    try { await this.load(); }
+    catch (error) { this.loadError.set(apiMessage(error, 'No se pudo cargar la información de cajas y turnos.')); }
   }
 
   private async change(action: () => Promise<unknown>, message: string): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
+    this.actionError.set(null);
     try {
       await action();
       this.feedback.ok(message);
-      await this.load();
-    } catch {}
+      await this.readAssignments();
+    } catch (error) {
+      this.actionError.set(apiMessage(error, 'No se pudo guardar el cambio.'));
+    }
     finally { this.busy.set(false); }
   }
 
   saveTeam(): void {
     if (this.teamBox.invalid || this.selectedCashiers().length > 2) return;
-    void this.change(() => firstValueFrom(this.api.put('/api/boxes/' + this.teamBox.value + '/cashiers',
-      { cashierIds: this.selectedCashiers() })), 'Asignación guardada.');
+    void this.change(() => firstValueFrom(this.api.assignCashiers(this.teamBox.value, this.selectedCashiers())), 'Asignación guardada.');
   }
 
   editTicket(ticket: Ticket): void {
@@ -118,7 +131,7 @@ export class AssignmentsComponent implements OnInit {
     const id = this.editing()?.id;
     const data = this.ticketForm.getRawValue();
     void this.change(async () => {
-      await firstValueFrom(id ? this.api.put('/api/tickets/' + id, data) : this.api.post('/api/tickets', data));
+      await firstValueFrom<unknown>(id ? this.api.updateTicket(id, data) : this.api.createTicket(data));
       this.editing.set(null);
     }, id ? 'Turno actualizado.' : 'Turno asignado.');
   }
@@ -126,7 +139,7 @@ export class AssignmentsComponent implements OnInit {
   removeTicket(ticket: Ticket): void {
     if (!window.confirm('¿Anular el turno ' + ticket.code + '?')) return;
     void this.change(async () => {
-      await firstValueFrom(this.api.delete('/api/tickets/' + ticket.id));
+      await firstValueFrom(this.api.cancelTicket(ticket.id));
       if (this.editing()?.id === ticket.id) this.editing.set(null);
     }, 'Turno anulado.');
   }
@@ -141,7 +154,7 @@ export class AssignmentsComponent implements OnInit {
     if (!name) return;
     const id = this.editingBox()?.id;
     void this.change(async () => {
-      await firstValueFrom(id ? this.api.put('/api/boxes/' + id, { name }) : this.api.post('/api/boxes', { name }));
+      await firstValueFrom<unknown>(id ? this.api.renameBox(id, name) : this.api.createBox(name));
       this.editBox(null);
     }, id ? 'Caja actualizada.' : 'Caja creada.');
   }
@@ -149,7 +162,7 @@ export class AssignmentsComponent implements OnInit {
   removeBox(box: Box): void {
     if (!window.confirm('¿Desactivar ' + box.name + '?')) return;
     void this.change(async () => {
-      await firstValueFrom(this.api.delete('/api/boxes/' + box.id));
+      await firstValueFrom(this.api.deactivateBox(box.id));
       if (this.editingBox()?.id === box.id) this.editBox(null);
     }, 'Caja desactivada.');
   }
